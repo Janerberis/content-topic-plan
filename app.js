@@ -13,9 +13,10 @@
   }
   reducedMotion.addEventListener('change', () => {
     if (!reducedMotion.matches || !motion) return;
-    const targets = [...slides, $('result'), ...document.querySelectorAll('.case-files article,.reference-stage,.mechanism-stage,.innovation-panel,.innovation-content,.innovation-connector'), $('lot-photo')];
+    const targets = [...slides, $('result'), ...document.querySelectorAll('.case-files article,.reference-stage,.mechanism-stage,.innovation-panel,.innovation-content,.innovation-connector,.program-view,.guess-card'), $('lot-photo')];
     motion.killTweensOf(targets);
     motion.set(targets, {clearProps:'opacity,visibility,transform,clipPath'});
+    if (document.querySelector('#episode-step-2')?.getAttribute('aria-selected') === 'true') openGuessCards();
   });
   function resize() {
     document.documentElement.style.setProperty('--scale', Math.min(innerWidth / 1600, innerHeight / 900));
@@ -76,6 +77,19 @@
     }
     if (e.target.closest('input,textarea,select,[contenteditable="true"]') || e.ctrlKey || e.altKey || e.metaKey || !$('setup').hidden || !$('chapters').hidden) return;
     if (e.key.toLowerCase() === 'f') { e.preventDefault(); if (!e.repeat) toggleFullscreen(); return; }
+    if (e.target.closest('.program-view-tab') && ['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) {
+      e.preventDefault();
+      showProgramView(e.key === 'Home' ? 0 : e.key === 'End' ? 1 : (programView + (e.key === 'ArrowRight' ? 1 : -1) + 2) % 2, true);
+      return;
+    }
+    if (e.target.closest('.episode-step') && ['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) {
+      e.preventDefault();
+      selectEpisodeStep(e.key === 'Home' ? 0 : e.key === 'End' ? 2 : episodeStep + (e.key === 'ArrowRight' ? 1 : -1), true);
+      return;
+    }
+    if (e.target.closest('#scope-rail') && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+      e.preventDefault(); scrollScope(e.key === 'ArrowRight' ? 1 : -1); return;
+    }
     if (e.target.closest('.case-tab,.case-switcher') && ['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) {
       e.preventDefault();
       selectCase(e.key === 'Home' ? 0 : e.key === 'End' ? caseTabs.length-1 : activeCase + (e.key === 'ArrowRight' ? 1 : -1), true);
@@ -168,6 +182,74 @@
     });
   });
   selectCase(0, false, false);
+
+  // Local P04 views and shot selection reuse the existing short GSAP transitions.
+  const programTabs = [...document.querySelectorAll('.program-view-tab')];
+  const programViews = [...document.querySelectorAll('#p04 .program-view')];
+  const episodeSteps = [...document.querySelectorAll('.episode-step')];
+  const guessCards = [...document.querySelectorAll('.guess-card')];
+  const shotDetails = [
+    '藏品上桌，镜头展示细节，抛出价格悬念，先不报价格。',
+    '嘉宾独立写价、同时亮牌；观众跟着猜，猜错越离谱越有节目效果。',
+    '公布有可靠来源的价格，简述品牌、稀缺度、品相；AI 估值按需自然露出，并明确标为参考估值。'
+  ];
+  let programView = 0;
+  let episodeStep = 0;
+  function showProgramView(index, focus = false) {
+    programView = index;
+    programViews.forEach((view, i) => {
+      if (motion) { motion.killTweensOf(view); motion.set(view, {clearProps:'opacity,visibility,transform'}); }
+      view.hidden = i !== index;
+    });
+    programTabs.forEach((tab, i) => { tab.setAttribute('aria-selected',String(i === index)); tab.tabIndex = i === index ? 0 : -1; });
+    enter(programViews[index]);
+    if (index === 1) updateScopeControls();
+    if (focus) programTabs[index].focus();
+  }
+  function openGuessCards() {
+    guessCards.forEach(card => { card.classList.add('is-open'); card.querySelector('.guess-card-value').textContent = '¥ ?'; });
+  }
+  function selectEpisodeStep(index, focus = false, animate = true) {
+    episodeStep = (index + episodeSteps.length) % episodeSteps.length;
+    if (motion) { motion.killTweensOf(guessCards); motion.set(guessCards, {clearProps:'transform'}); }
+    guessCards.forEach(card => { card.classList.remove('is-open'); card.querySelector('.guess-card-value').textContent = '独立写价'; });
+    episodeSteps.forEach((step, i) => {
+      step.classList.toggle('is-active',i === episodeStep);
+      step.setAttribute('aria-selected',String(i === episodeStep));
+      step.tabIndex = i === episodeStep ? 0 : -1;
+    });
+    $('episode-step-count').textContent = `${String(episodeStep+1).padStart(2,'0')} / 03`;
+    $('episode-step-detail').textContent = shotDetails[episodeStep];
+    $('episode-step-detail').setAttribute('aria-labelledby',episodeSteps[episodeStep].id);
+    if (episodeStep === 1) {
+      if (motion && animate && !reducedMotion.matches) {
+        motion.to(guessCards, {scaleX:.08,duration:.09,ease:'power1.in',overwrite:true,onComplete:() => {
+          openGuessCards();
+          motion.to(guessCards, {scaleX:1,duration:.11,ease:'power1.out',overwrite:true,clearProps:'transform'});
+        }});
+      } else openGuessCards();
+    }
+    if (animate) enter($('episode-step-detail'));
+    if (focus) episodeSteps[episodeStep].focus();
+  }
+  programTabs.forEach((tab,i) => tab.addEventListener('click',() => showProgramView(i)));
+  episodeSteps.forEach((step,i) => step.addEventListener('click',() => selectEpisodeStep(i)));
+  $('episode-step-next').addEventListener('click',() => selectEpisodeStep(episodeStep+1));
+  const scopeRail = $('scope-rail');
+  function updateScopeControls() {
+    $('scope-prev').disabled = scopeRail.scrollLeft <= 2;
+    $('scope-next').disabled = scopeRail.scrollLeft >= scopeRail.scrollWidth-scopeRail.clientWidth-2;
+  }
+  function scrollScope(direction) {
+    const target = Math.max(0,Math.min(scopeRail.scrollWidth-scopeRail.clientWidth,scopeRail.scrollLeft+direction*scopeRail.clientWidth*.85));
+    if (motion && !reducedMotion.matches) motion.to(scopeRail,{scrollLeft:target,duration:.2,ease:'power1.out',overwrite:true});
+    else scopeRail.scrollLeft = target;
+    updateScopeControls();
+  }
+  scopeRail.addEventListener('scroll',updateScopeControls,{passive:true});
+  $('scope-prev').addEventListener('click',() => scrollScope(-1));
+  $('scope-next').addEventListener('click',() => scrollScope(1));
+  selectEpisodeStep(0,false,false);
 
   const lots = (window.RIVEX_LOTS || []).slice(0,3).map(lot => ({...lot}));
   if (!lots.length) lots.push({title:'藏品资料待补',description:'暂无可核实资料',price:null,currency:'CNY',image:''});
